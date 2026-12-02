@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>MyZap</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar" aria-label="Instâncias de mensagens">
+      <header class="sidebar-header">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-name">MyZap</span>
+        </div>
+        <button id="toggle-sidebar-btn" type="button" class="icon-btn" title="Recolher/Expandir barra lateral" aria-label="Recolher ou expandir barra lateral">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <path d="M9 3v18"/>
+          </svg>
+        </button>
+      </header>
+
+      <nav id="instance-list" class="instance-list" aria-label="Serviços ativos"></nav>
+
+      <footer class="sidebar-footer">
+        <button id="add-instance-btn" type="button" class="footer-btn primary-action" title="Adicionar nova instância">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span class="btn-label">Nova instância</span>
+        </button>
+        <button id="settings-btn" type="button" class="footer-btn" title="Configurações">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span class="btn-label">Configurações</span>
+        </button>
+      </footer>
+    </aside>
+
+    <main id="workspace-stage" class="workspace-stage">
+      <div id="empty-state" class="empty-state">
+        <div class="empty-card">
+          <h2>Nenhuma instância ativa</h2>
+          <p>Adicione ou reative uma instância de WhatsApp, Discord ou Telegram na barra lateral para começar.</p>
+          <button id="empty-add-btn" type="button" class="btn btn-primary">Adicionar instância</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal: Adicionar Instância -->
+  <dialog id="add-dialog" closedby="any" aria-labelledby="add-dialog-title">
+    <form id="add-form" method="dialog" class="dialog-panel">
+      <header class="dialog-header">
+        <h1 id="add-dialog-title">Nova instância</h1>
+        <button type="submit" value="cancel" class="icon-btn" aria-label="Fechar">✕</button>
+      </header>
+      <div class="dialog-body">
+        <div class="field-group">
+          <span class="field-label">Escolha o serviço</span>
+          <div id="service-picker" class="service-picker"></div>
+        </div>
+        <label class="field">
+          <span class="field-label">Nome da instância</span>
+          <input id="add-name" type="text" required maxlength="40" placeholder="Ex: WhatsApp Trabalho" autofocus>
+        </label>
+        <label class="field">
+          <span class="field-label">URL customizada (opcional)</span>
+          <input id="add-url" type="url" placeholder="Deixe vazio para usar a URL padrão">
+        </label>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="confirm" class="btn btn-primary">Criar instância</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Modal: Gerenciar Instância -->
+  <dialog id="edit-dialog" closedby="any" aria-labelledby="edit-dialog-title">
+    <form id="edit-form" method="dialog" class="dialog-panel">
+      <header class="dialog-header">
+        <h1 id="edit-dialog-title">Gerenciar instância</h1>
+        <button type="submit" value="cancel" class="icon-btn" aria-label="Fechar">✕</button>
+      </header>
+      <div class="dialog-body">
+        <label class="field">
+          <span class="field-label">Nome da instância</span>
+          <input id="edit-name" type="text" required maxlength="40" autofocus>
+        </label>
+        <label class="toggle-row">
+          <input id="edit-enabled" type="checkbox">
+          <span>Instância ativa (carregar em segundo plano)</span>
+        </label>
+        <label class="toggle-row">
+          <input id="edit-muted" type="checkbox">
+          <span>Silenciar notificações e áudio</span>
+        </label>
+        <div class="danger-actions">
+          <button id="edit-reload-btn" type="button" class="btn btn-secondary">Recarregar</button>
+          <button id="edit-devtools-btn" type="button" class="btn btn-secondary">DevTools</button>
+          <button id="edit-clear-btn" type="button" class="btn btn-warning">Limpar sessão</button>
+          <button id="edit-delete-btn" type="button" class="btn btn-danger">Excluir</button>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="confirm" class="btn btn-primary">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Modal: Confirmar Exclusão -->
+  <dialog id="confirm-delete-dialog" closedby="any" aria-labelledby="confirm-delete-title">
+    <form method="dialog" class="dialog-panel dialog-sm">
+      <header class="dialog-header">
+        <h1 id="confirm-delete-title">Excluir instância?</h1>
+      </header>
+      <div class="dialog-body">
+        <p id="confirm-delete-msg">Tem certeza que deseja remover esta instância? Os dados da sessão serão mantidos ou desconectados.</p>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-ghost" autofocus>Cancelar</button>
+        <button type="submit" value="delete" class="btn btn-danger">Excluir</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Modal: Configurações -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-dialog-title">
+    <form id="settings-form" method="dialog" class="dialog-panel">
+      <header class="dialog-header">
+        <h1 id="settings-dialog-title">Configurações do MyZap</h1>
+        <button type="submit" value="cancel" class="icon-btn" aria-label="Fechar">✕</button>
+      </header>
+      <div class="dialog-body">
+        <label class="field">
+          <span class="field-label">Tema da interface</span>
+          <select id="setting-theme">
+            <option value="system">Seguir sistema (Windows)</option>
+            <option value="dark">Escuro</option>
+            <option value="light">Claro</option>
+          </select>
+        </label>
+        <label class="toggle-row">
+          <input id="setting-close-tray" type="checkbox">
+          <span>Manter na bandeja do sistema ao fechar a janela</span>
+        </label>
+        <label class="toggle-row">
+          <input id="setting-minimize-tray" type="checkbox">
+          <span>Minimizar para a bandeja do sistema</span>
+        </label>
+        <label class="toggle-row">
+          <input id="setting-startup" type="checkbox">
+          <span>Iniciar automaticamente com o Windows</span>
+        </label>
+        <label class="toggle-row">
+          <input id="setting-spellcheck" type="checkbox">
+          <span>Corretor ortográfico (PT-BR / EN-US)</span>
+        </label>
+        <p class="hint-text">Atalhos: <code>Ctrl+1</code> a <code>Ctrl+9</code> alternam rapidamente entre as instâncias ativas.</p>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="confirm" class="btn btn-primary">Salvar configurações</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
