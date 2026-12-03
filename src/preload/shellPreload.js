@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('myzap', {
   addInstance: (payload) => ipcRenderer.invoke('instance:add', payload),
   updateInstance: (id, patch) => ipcRenderer.invoke('instance:update', id, patch),
   removeInstance: (id) => ipcRenderer.invoke('instance:remove', id),
+  reorderInstances: (orderedIds) => ipcRenderer.invoke('instance:reorder', orderedIds),
   reloadInstance: (id) => ipcRenderer.invoke('instance:reload', id),
   clearInstanceSession: (id) => ipcRenderer.invoke('instance:clear-session', id),
   openInstanceDevTools: (id) => ipcRenderer.invoke('instance:devtools', id),

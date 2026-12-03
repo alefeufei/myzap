@@ -7,9 +7,14 @@ const SERVICE_ICONS = {
 let appState = null;
 let selectedServiceType = 'whatsapp';
 let editingInstanceId = null;
+let activeDrag = null;
+let pendingState = null;
+let suppressNextClick = false;
+let liveRegionTimer = null;
 
 const sidebarEl = document.getElementById('sidebar');
 const instanceListEl = document.getElementById('instance-list');
+const reorderLiveRegion = document.getElementById('reorder-live-region');
 const emptyStateEl = document.getElementById('empty-state');
 
 const addDialog = document.getElementById('add-dialog');
@@ -49,6 +54,10 @@ function getServiceName(serviceType) {
 }
 
 function renderState(state) {
+  if (activeDrag && activeDrag.dragging) {
+    pendingState = state;
+    return;
+  }
   appState = state;
   applyTheme(state.settings.theme);
 
@@ -64,6 +73,9 @@ function renderState(state) {
     const color = getServiceColor(inst.serviceType);
     const item = document.createElement('div');
     item.className = 'instance-item';
+    item.dataset.instanceId = inst.id;
+    item.tabIndex = 0;
+    item.setAttribute('role', 'button');
     if (inst.id === state.activeInstanceId) item.classList.add('active');
     if (!inst.enabled) item.classList.add('disabled');
     item.style.setProperty('--service-color', color);
@@ -116,6 +128,10 @@ function renderState(state) {
 
     item.append(avatar, meta, manageBtn);
     item.addEventListener('click', () => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
       if (inst.enabled) {
         window.myzap.switchInstance(inst.id);
       } else {
@@ -123,9 +139,352 @@ function renderState(state) {
       }
     });
 
+    item.addEventListener('keydown', (e) => {
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        moveInstanceByKeyboard(item, e.key === 'ArrowUp' ? -1 : 1);
+      } else if ((e.key === 'Enter' || e.key === ' ') && e.target === item) {
+        e.preventDefault();
+        item.click();
+      }
+    });
+
+    item.addEventListener('pointerdown', (e) => startItemPointerDown(e, item));
+
     instanceListEl.appendChild(item);
   });
 }
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function announceReorder(text) {
+  if (!reorderLiveRegion) return;
+  reorderLiveRegion.textContent = '';
+  clearTimeout(liveRegionTimer);
+  liveRegionTimer = setTimeout(() => {
+    reorderLiveRegion.textContent = text;
+  }, 50);
+}
+
+function moveDomNode(container, item, referenceNode) {
+  if ('moveBefore' in Element.prototype) {
+    container.moveBefore(item, referenceNode);
+  } else if (referenceNode) {
+    referenceNode.before(item);
+  } else {
+    container.append(item);
+  }
+}
+
+function getListItems() {
+  return [...instanceListEl.querySelectorAll('.instance-item')];
+}
+
+function animateFlip(items, beforeRects, releasedItem, releasedStartRect, onItemFinish) {
+  if (prefersReducedMotion()) {
+    if (onItemFinish) onItemFinish();
+    return;
+  }
+
+  for (const el of items) {
+    const startRect = el === releasedItem && releasedStartRect
+      ? releasedStartRect
+      : beforeRects.get(el);
+    if (!startRect) continue;
+
+    el.getAnimations().forEach((a) => a.finish());
+    const endRect = el.getBoundingClientRect();
+    const dx = startRect.left - endRect.left;
+    const dy = startRect.top - endRect.top;
+
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+      if (el === releasedItem && onItemFinish) onItemFinish();
+      continue;
+    }
+
+    const anim = el.animate(
+      [
+        { translate: `${dx}px ${dy}px` },
+        { translate: '0px 0px' },
+      ],
+      { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    );
+
+    if (el === releasedItem && onItemFinish) {
+      anim.addEventListener('finish', onItemFinish, { once: true });
+      anim.addEventListener('cancel', onItemFinish, { once: true });
+    }
+  }
+}
+
+async function persistCurrentDomOrder() {
+  const orderedIds = getListItems().map((el) => el.dataset.instanceId).filter(Boolean);
+  if (orderedIds.length) {
+    await window.myzap.reorderInstances(orderedIds);
+  }
+}
+
+async function moveInstanceByKeyboard(item, delta) {
+  const items = getListItems();
+  const idx = items.indexOf(item);
+  const nextIdx = idx + delta;
+  if (idx === -1 || nextIdx < 0 || nextIdx >= items.length) return;
+
+  const beforeRects = new Map(items.map((el) => [el, el.getBoundingClientRect()]));
+  const referenceNode = delta < 0 ? items[nextIdx] : items[nextIdx].nextElementSibling;
+  moveDomNode(instanceListEl, item, referenceNode);
+  item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  item.focus({ preventScroll: true });
+
+  animateFlip(items, beforeRects, null, null, null);
+  const name = item.querySelector('.instance-name')?.textContent || 'Instância';
+  announceReorder(`${name} movida para a posição ${nextIdx + 1} de ${items.length}.`);
+  await persistCurrentDomOrder();
+}
+
+function clearDropMarker() {
+  delete instanceListEl.dataset.drop;
+  instanceListEl.style.removeProperty('--drop-x');
+  instanceListEl.style.removeProperty('--drop-y');
+  instanceListEl.style.removeProperty('--drop-w');
+  instanceListEl.style.removeProperty('--drop-h');
+}
+
+function computeDropTarget(draggedItem, clientY) {
+  const listRect = instanceListEl.getBoundingClientRect();
+  const clampedClientY = Math.max(listRect.top, Math.min(listRect.bottom, clientY));
+  const pointerYInList = clampedClientY - listRect.top + instanceListEl.scrollTop - instanceListEl.clientTop;
+
+  const items = getListItems();
+  let targetBefore = null;
+  for (const child of items) {
+    const midpoint = child.offsetTop + child.offsetHeight / 2;
+    if (pointerYInList < midpoint) {
+      targetBefore = child;
+      break;
+    }
+  }
+
+  const isNoOp = targetBefore === draggedItem || targetBefore === draggedItem.nextElementSibling;
+  if (isNoOp) {
+    clearDropMarker();
+    return { targetBefore: draggedItem, isNoOp: true };
+  }
+
+  let markerY;
+  let refRect;
+  if (targetBefore) {
+    const prev = targetBefore.previousElementSibling;
+    const nextRect = targetBefore.getBoundingClientRect();
+    refRect = nextRect;
+    if (prev) {
+      const prevRect = prev.getBoundingClientRect();
+      markerY = (prevRect.bottom + nextRect.top) / 2;
+    } else {
+      markerY = nextRect.top - 2;
+    }
+  } else {
+    const last = items[items.length - 1];
+    refRect = last.getBoundingClientRect();
+    markerY = refRect.bottom + 2;
+  }
+
+  instanceListEl.dataset.drop = 'true';
+  instanceListEl.style.setProperty('--drop-x', `${refRect.left}px`);
+  instanceListEl.style.setProperty('--drop-y', `${markerY}px`);
+  instanceListEl.style.setProperty('--drop-w', `${refRect.width}px`);
+  instanceListEl.style.setProperty('--drop-h', '2px');
+
+  return { targetBefore, isNoOp: false };
+}
+
+function startItemPointerDown(e, item) {
+  if (e.button !== 0) return;
+  if (e.target.closest('.instance-manage-btn')) return;
+  if (activeDrag) return;
+
+  item.getAnimations().forEach((a) => a.finish());
+
+  activeDrag = {
+    pointerId: e.pointerId,
+    item,
+    startX: e.clientX,
+    startY: e.clientY,
+    lastClientY: e.clientY,
+    startScrollTop: instanceListEl.scrollTop,
+    dragging: false,
+    targetBefore: item,
+    isNoOp: true,
+    rafId: 0,
+    lastFrameTime: 0,
+    dragToken: Symbol('drag'),
+  };
+  item._dragToken = activeDrag.dragToken;
+}
+
+function stopAutoScroll(drag) {
+  if (drag && drag.rafId) {
+    cancelAnimationFrame(drag.rafId);
+    drag.rafId = 0;
+  }
+}
+
+function startAutoScroll(drag) {
+  const step = (now) => {
+    if (!activeDrag || activeDrag !== drag || !drag.dragging) return;
+    const dt = drag.lastFrameTime ? Math.min(now - drag.lastFrameTime, 50) : 16;
+    drag.lastFrameTime = now;
+
+    const listRect = instanceListEl.getBoundingClientRect();
+    const itemHeight = drag.item.offsetHeight || 48;
+    const edgeZone = Math.min(itemHeight, listRect.height / 3);
+    let speed = 0;
+
+    if (drag.lastClientY < listRect.top + edgeZone) {
+      const dist = listRect.top + edgeZone - drag.lastClientY;
+      speed = -Math.min(18, (dist / edgeZone) * 10);
+    } else if (drag.lastClientY > listRect.bottom - edgeZone) {
+      const dist = drag.lastClientY - (listRect.bottom - edgeZone);
+      speed = Math.min(18, (dist / edgeZone) * 10);
+    }
+
+    if (speed !== 0) {
+      const prevScroll = instanceListEl.scrollTop;
+      instanceListEl.scrollTop += speed * (dt / 16);
+      if (instanceListEl.scrollTop !== prevScroll) {
+        const scrollDelta = instanceListEl.scrollTop - drag.startScrollTop;
+        drag.item.style.translate = `0px ${drag.lastClientY - drag.startY + scrollDelta}px`;
+        const drop = computeDropTarget(drag.item, drag.lastClientY);
+        drag.targetBefore = drop.targetBefore;
+        drag.isNoOp = drop.isNoOp;
+      }
+    }
+
+    drag.rafId = requestAnimationFrame(step);
+  };
+  drag.rafId = requestAnimationFrame(step);
+}
+
+function cleanupDragClasses(item, token) {
+  if (item._dragToken !== token) return;
+  item.classList.remove('is-dragging');
+  item.style.removeProperty('translate');
+}
+
+function finishDrag(commit) {
+  const drag = activeDrag;
+  if (!drag) return;
+  activeDrag = null;
+  stopAutoScroll(drag);
+
+  if (!drag.dragging) {
+    return;
+  }
+
+  setTimeout(() => {
+    suppressNextClick = false;
+  }, 0);
+
+  const { item, targetBefore, isNoOp, pointerId, dragToken } = drag;
+  document.documentElement.classList.remove('is-dragging-list');
+  clearDropMarker();
+
+  if (item.hasPointerCapture(pointerId)) {
+    item.releasePointerCapture(pointerId);
+  }
+
+  const items = getListItems();
+  const isMoved = commit && !isNoOp && targetBefore !== item && targetBefore !== item.nextElementSibling;
+
+  if (isMoved) {
+    const beforeRects = new Map(items.map((el) => [el, el.getBoundingClientRect()]));
+    const releasedRect = item.getBoundingClientRect();
+    item.style.removeProperty('translate');
+    item.getAnimations().forEach((a) => a.finish());
+
+    moveDomNode(instanceListEl, item, targetBefore);
+    item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+    animateFlip(items, beforeRects, item, releasedRect, () => {
+      cleanupDragClasses(item, dragToken);
+    });
+
+    const newIdx = getListItems().indexOf(item);
+    const name = item.querySelector('.instance-name')?.textContent || 'Instância';
+    announceReorder(`${name} movida para a posição ${newIdx + 1} de ${items.length}.`);
+    persistCurrentDomOrder();
+  } else {
+    const currentRect = item.getBoundingClientRect();
+    item.style.removeProperty('translate');
+    item.getAnimations().forEach((a) => a.finish());
+    animateFlip([item], new Map([[item, currentRect]]), item, currentRect, () => {
+      cleanupDragClasses(item, dragToken);
+    });
+    if (!commit) {
+      announceReorder('Reordenação cancelada.');
+    }
+  }
+
+  if (pendingState) {
+    const nextState = pendingState;
+    pendingState = null;
+    renderState(nextState);
+  }
+}
+
+document.addEventListener('pointermove', (e) => {
+  if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+  const drag = activeDrag;
+  drag.lastClientY = e.clientY;
+
+  if (!drag.dragging) {
+    const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+    if (dist < 5) return;
+
+    drag.dragging = true;
+    suppressNextClick = true;
+    document.documentElement.classList.add('is-dragging-list');
+    drag.item.classList.add('is-dragging');
+    try {
+      drag.item.setPointerCapture(drag.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+    startAutoScroll(drag);
+  }
+
+  const scrollDelta = instanceListEl.scrollTop - drag.startScrollTop;
+  drag.item.style.translate = `0px ${e.clientY - drag.startY + scrollDelta}px`;
+  const drop = computeDropTarget(drag.item, e.clientY);
+  drag.targetBefore = drop.targetBefore;
+  drag.isNoOp = drop.isNoOp;
+});
+
+document.addEventListener('pointerup', (e) => {
+  if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+  finishDrag(true);
+});
+
+document.addEventListener('pointercancel', (e) => {
+  if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+  finishDrag(false);
+});
+
+document.addEventListener('lostpointercapture', (e) => {
+  if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+  if (activeDrag.dragging) {
+    finishDrag(true);
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && activeDrag && activeDrag.dragging) {
+    e.preventDefault();
+    finishDrag(false);
+  }
+});
 
 function openModal(dialog) {
   window.myzap.setModalOpen(true);

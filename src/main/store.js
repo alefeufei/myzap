@@ -132,6 +132,27 @@ class ConfigStore {
     this.#save();
   }
 
+  reorderInstances(orderedIds) {
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return this.data.instances;
+    }
+    const byId = new Map(this.data.instances.map((inst) => [inst.id, inst]));
+    const next = [];
+    for (const id of orderedIds) {
+      const inst = byId.get(id);
+      if (inst) {
+        next.push(inst);
+        byId.delete(id);
+      }
+    }
+    for (const remaining of byId.values()) {
+      next.push(remaining);
+    }
+    this.data.instances = next;
+    this.#save();
+    return this.data.instances;
+  }
+
   getSettings() {
     return this.data.settings;
   }

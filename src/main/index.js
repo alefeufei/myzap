@@ -78,8 +78,8 @@ function showMainWindow() {
 }
 
 function createTray() {
-  const iconPath = getAssetPath('icon.png');
-  const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  const iconPath = getAssetPath('tray-icon.png');
+  const icon = nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 });
   tray = new Tray(icon);
   tray.setToolTip('MyZap');
 
@@ -216,6 +216,12 @@ function registerIpcHandlers() {
     if (nextId) {
       instanceManager.switchTo(nextId);
     }
+    broadcastState();
+    return true;
+  });
+
+  ipcMain.handle('instance:reorder', (_event, orderedIds) => {
+    store.reorderInstances(orderedIds);
     broadcastState();
     return true;
   });

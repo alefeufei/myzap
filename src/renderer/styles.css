@@ -127,6 +127,7 @@ body {
 }
 
 .instance-list {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   padding: 10px 8px;
@@ -136,6 +137,59 @@ body {
   scrollbar-width: thin;
 }
 
+.instance-list[data-drop]::before,
+.instance-list[data-drop]::after {
+  content: '';
+  position: fixed;
+  pointer-events: none;
+  z-index: 100;
+}
+
+.instance-list[data-drop]::before {
+  left: calc(var(--drop-x, 0px) - 3px);
+  top: calc(var(--drop-y, 0px) - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 2px solid var(--drop-marker-color, var(--accent));
+  background-color: var(--bg-sidebar);
+}
+
+.instance-list[data-drop]::after {
+  left: calc(var(--drop-x, 0px) + 4px);
+  top: calc(var(--drop-y, 0px) - 1px);
+  width: max(0px, calc(var(--drop-w, 0px) - 4px));
+  height: 2px;
+  border-radius: 999px;
+  background-color: var(--drop-marker-color, var(--accent));
+}
+
+@media (forced-colors: active) {
+  .instance-list[data-drop]::before {
+    border-color: Highlight;
+  }
+  .instance-list[data-drop]::after {
+    background-color: Highlight;
+  }
+}
+
+html.is-dragging-list,
+html.is-dragging-list * {
+  cursor: grabbing !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .instance-item {
   position: relative;
   display: flex;
@@ -143,13 +197,36 @@ body {
   gap: 10px;
   padding: 9px 10px;
   border-radius: 10px;
-  cursor: pointer;
+  cursor: grab;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-primary);
   text-align: left;
   width: 100%;
+  scroll-margin: 12px;
+  -webkit-user-select: none;
+  user-select: none;
   transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.instance-item:last-child {
+  margin-bottom: 8px;
+}
+
+.instance-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.instance-item.is-dragging {
+  position: relative;
+  z-index: 10;
+  pointer-events: none;
+  scale: 1.02;
+  opacity: 0.96;
+  background-color: var(--bg-surface);
+  border-color: color-mix(in srgb, var(--service-color, var(--accent)) 45%, transparent);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
 }
 
 .sidebar.collapsed .instance-item {
